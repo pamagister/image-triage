@@ -27,6 +27,7 @@ from image_triage.core.models import (
 )
 from image_triage.core.settings import load_settings
 from image_triage.db.repository import Repository
+from image_triage.selection.presets import load_presets
 
 
 def test_settings_precedence_cli_env_yaml_defaults(
@@ -276,6 +277,44 @@ def test_repository_metric_ranges_and_sorting(tmp_path: Path) -> None:
         assert [photo.path for photo in repository.list_photos(subject_min=0.5)] == ["sharp.jpg"]
         assert [photo.path for photo in repository.list_photos(exposure_max=0.5)] == ["sharp.jpg"]
         assert repository.list_photos(sort="blur", order="desc")[0].path == "soft.jpg"
+    finally:
+        repository.close()
+
+
+def test_packaged_filter_presets_target_quality_outliers(tmp_path: Path) -> None:
+    settings = load_settings(None, {"input": {"db_path": tmp_path / "state.db"}})
+    presets = {preset.name: preset for preset in load_presets(settings)}
+    repository = Repository.open(settings.database_path)
+    try:
+        sharp = replace(
+            _photo("sharp.jpg", digest="a" * 64),
+            score=0.8,
+            metrics=replace(_photo().metrics, blur_score=0.1, aesthetic=0.9),
+        )
+        soft = replace(
+            _photo("soft.jpg", digest="b" * 64),
+            score=0.3,
+            metrics=replace(_photo().metrics, blur_score=0.8, aesthetic=0.5),
+        )
+        other = replace(
+            _photo("other.jpg", digest="c" * 64),
+            score=0.8,
+            metrics=replace(_photo().metrics, blur_score=0.1, aesthetic=0.9),
+        )
+        sharp_id = repository.upsert_photo(sharp)
+        soft_id = repository.upsert_photo(soft)
+        other_id = repository.upsert_photo(other)
+        repository.set_groups([(sharp_id, 1), (soft_id, 1), (other_id, 2)])
+
+        assert [photo.path for photo in repository.list_photos(**presets["blurry"].overrides)] == [
+            "soft.jpg"
+        ]
+        assert [
+            photo.path for photo in repository.list_photos(**presets["low-quality"].overrides)
+        ] == ["soft.jpg"]
+        assert sorted(
+            photo.path for photo in repository.list_photos(**presets["similar"].overrides)
+        ) == ["sharp.jpg", "soft.jpg"]
     finally:
         repository.close()
 
