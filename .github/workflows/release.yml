@@ -16,6 +16,8 @@ name: Release
 #
 # A tag push always runs the quality gate, creates the GitHub release,
 # publishes to PyPI and builds Linux. Windows/macOS builds are opt-in.
+# PyPI publishing uses Trusted Publishing (OIDC) and does not require a
+# long-lived API token.
 
 permissions:
   contents: write
@@ -93,29 +95,31 @@ jobs:
         with:
           body_path: release_message.md
 
-  deploy:
+  publish:
+    name: Publish to PyPI
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: Install dependencies
+      - name: Install build tooling
         run: |
           python -m pip install --upgrade pip
-          pip install build twine
-      - name: Build and publish
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: |
-          python -m build
-          twine upload dist/*
+          pip install build
+      - name: Build distributions
+        run: python -m build
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
 
   # The Linux build is part of every release. It uploads its archive to the
   # same GitHub release, so it waits for the `release` job to finish.
