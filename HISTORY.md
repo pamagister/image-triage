@@ -4,6 +4,12 @@ Changelog
 
 (unreleased)
 ------------
+- Docs(install): document PyPI and source installation. [Paul Magister]
+
+
+1.0.1 (2026-12-03)
+------------------
+- Docs: Update HISTORY.md for release 1.0.1. [Paul Magister]
 - Ci(release): publish to PyPI with trusted publishing Refs #45. [Paul
   Magister]
 - Feat(gui): replace status checkboxes with a select Refs #44. [Paul
