@@ -4,6 +4,197 @@ Changelog
 
 (unreleased)
 ------------
+- Ci(release): publish to PyPI with trusted publishing Refs #45. [Paul
+  Magister]
+- Feat(gui): replace status checkboxes with a select Refs #44. [Paul
+  Magister]
+
+  Use one shared status dropdown in the library filter bar and the preset editor. The options are All, Accepted, Rejected, Undecided and Not rejected. The All option explicitly overrides the configured hide-rejected default, and the new not_rejected filter excludes only rejected photos.
+- UI inspection in AGENTS.md. [Paul Magister]
+- Feat(gui): select photos in the review workspace Refs #43. [Paul
+  Magister]
+- Edit plan plan from v6 and v7 that failed before. [Paul Magister]
+- Revert "feat(gui): select photos in the review workspace Refs #38"
+  [Paul Magister]
+
+  This reverts commit 8636381924a9c920340fd32f4befbdb9bde6eb2e.
+- Revert "feat(gui): filter the current page by selection Refs #41"
+  [Paul Magister]
+
+  This reverts commit 858cca0c3b805e4165d2f712e88cf1de1888dbf9.
+- Revert "feat(gui): add delayed tooltips and shared dialog close
+  buttons Refs #40" [Paul Magister]
+
+  This reverts commit c6e816cc437b005bf382f7f5dbca510dfc8c132d.
+- Revert "feat(gui): add one-step selection undo Refs #42" [Paul
+  Magister]
+
+  This reverts commit 49cc6b48c96a27d941398337d752db7e2c92292d.
+- Revert "docs(gui): document detail selection, selection filter and
+  undo Refs #39" [Paul Magister]
+
+  This reverts commit 9f63bef495417ecff33442dfe5c043d0c3503f11.
+- Docs(gui): document detail selection, selection filter and undo Refs
+  #39. [Paul Magister]
+- Feat(gui): add one-step selection undo Refs #42. [Paul Magister]
+- Feat(gui): add delayed tooltips and shared dialog close buttons Refs
+  #40. [Paul Magister]
+- Feat(gui): filter the current page by selection Refs #41. [Paul
+  Magister]
+- Feat(gui): select photos in the review workspace Refs #38. [Paul
+  Magister]
+- Add plans from v6 and v7. [Paul Magister]
+- Sync AGENTS.md: Agent workflow routing. [Paul Magister]
+- Add download pixabay script for example images. [Paul Magister]
+- Docs(reports): add updated favicon and icon. [Paul Magister]
+- Docs(develop): document playwright-cli setup Refs #37. [Paul Magister]
+- Chore(gui): add playwright-cli skill for UI inspection Refs #36. [Paul
+  Magister]
+- Docs(gui): describe photo review and preset workflows Refs #35. [Paul
+  Magister]
+- Feat(gui): polish preset editor and test browser workflow Refs #35.
+  [Paul Magister]
+- Feat(gui): streamline photo review and keyboard decisions Refs #33.
+  [Paul Magister]
+- Feat(gui): navigate the current filtered photo result Refs #33. [Paul
+  Magister]
+- Feat(gui): suggest visually similar photos on demand Refs #34. [Paul
+  Magister]
+- Feat(gui): preserve filters and offer page sizes Refs #31. [Paul
+  Magister]
+- Fix(gui): distinguish available events and similar groups Refs #31.
+  [Paul Magister]
+- Feat(gui): edit and save filter presets with shared controls Refs #32.
+  [Paul Magister]
+- Fix(settings): roll back failed multi-file saves Refs #32. [Paul
+  Magister]
+- Fix(gui): preserve preset form values in browsers Refs #32. [Paul
+  Magister]
+- Fix(gui): repair selection profile and preset workflow Refs #30. [Paul
+  Magister]
+- Remove gpx examples. [Paul Magister]
+- Feat(gui): centralize selection profiles and filter presets Refs #28,
+  #29. [Paul Magister]
+
+  Store all selection variants in one selections.yaml and all quick filters in one filters.yaml, seed packaged defaults into the config directory, and use the active profile for best-N. Add compact Settings editors for profiles and presets, library profile buttons, and activation checkboxes.
+- Docs(plan): mark Phase 6 complete and v5 done Refs #27. [Paul
+  Magister]
+- Test(gui): verify two-root workflow and refresh release docs Refs #27.
+  [Paul Magister]
+
+  Add an automated two-root smoke test covering library, events, read-only jobs, settings, group compare and best-N. Update README and docs index for the v5 library workbench, central state store and completed plan.
+- Docs(plan): mark Phase 5 complete Refs #26. [Paul Magister]
+- Feat(gui): add events timeline and read-only jobs Refs #26. [Paul
+  Magister]
+
+  Turn Events into a card timeline with representative covers and library links. Remove manual job starts, make Jobs read-only, and add a polling header job indicator. Reorganize Settings into Library, Filters, Selection, Export, Scoring, Analysis and Advanced, with rescan hints and advanced profile/export overrides.
+- Docs(plan): mark Phase 4 complete Refs #25. [Paul Magister]
+- Feat(gui): make export copy-only with accepted scope Refs #25. [Paul
+  Magister]
+
+  Default exports to ~/Bilder/image-triage, ~/Images/image-triage or ~/image-triage. Force copy mode in the GUI, remove the settings link-mode selector, and add an accepted-photo export scope backed by the status filter.
+- Docs(plan): mark Phase 3 complete Refs #24. [Paul Magister]
+- Feat(gui): add best-N and group review Refs #24. [Paul Magister]
+
+  Add POST /api/select-best and /api/select-group-best with add/replace modes, rejected-photo handling and background jobs above a threshold. Add a quick best-N bar, selection defaults in Settings, best-of-group selection, /compare/group/{id}, and compare actions to select/accept/reject. Treat ungrouped photos as independent best-N candidates.
+- Docs(plan): mark Phase 2 complete Refs #23. [Paul Magister]
+- Feat(gui): add selection review and accepted/rejected workflow Refs
+  #23. [Paul Magister]
+
+  Persist accepted/rejected decisions through overrides.keep, expose status and hide-rejected filters, add Photo.keep and status badges, and add review/status APIs plus a selection tray and review drawer. Accept/reject works for the browser-local selection and for the current filtered scope.
+- Fix(gui): polish filter sidebar controls Refs #22. [Paul Magister]
+
+  Render active filters as compact badge pills with distinct labels, values and remove affordances. Align rating and blur options on one line. Replace the paired min/max sliders with true dual-handle range sliders that keep min<=max and update both numeric readouts live.
+- Docs(plan): mark Phase 1 complete Refs #22. [Paul Magister]
+- Feat(gui): add filter sidebar and metric ranges Refs #22. [Paul
+  Magister]
+
+  Add a Folders/Filters sidebar, min/max metric sliders with readouts, group-size filtering, blur/group/event sorting, presets and removable filter chips. Add gui.filters settings for visible groups and the hide-rejected default, expose them in Settings, and document the new library workflow.
+- Fix(gui): repair filter parsing and selection semantics Refs #21, #17.
+  [Paul Magister]
+
+  Keep event/group filters as lists, keep the folder tree complete when a root is scoped, hide single-photo groups, default to folder view, make select-all add and add de-select/clear confirmation, and preserve rating when updating keep overrides.
+- Fix(gui): clear stale state after mtime-only scans Refs #20. [Paul
+  Magister]
+- Documentation of plans. [Paul Magister]
+- Docs: record settings root feature handoff Refs #19. [Paul Magister]
+- Feat(gui): manage watched roots in settings Refs #19. [Paul Magister]
+- Feat(gui): keep folder tree complete with expandable multi-select.
+  [Paul Magister]
+
+  Aggregate the root folder, keep folder_counts independent of the folder selection, and render collapsible folder nodes with checkboxes for multi-folder filtering.
+
+  Refs #18
+- Fix(gui): repair folder tree root label and folder links. [Paul
+  Magister]
+
+  Label the root node with the configured root basename and accept the folder filter in folder_counts so folder tree links render instead of returning HTTP 500.
+
+  Refs #17
+- Docs: archive historical implementation plans in docs/develop. [Paul
+  Magister]
+
+  Move plan.md, plan_v2.md and plan_v3.md into docs/develop as
+  plan_v1_implementation.md, plan_v2_gui_workflow.md and
+  plan_v3_multi_root_library.md, fix their internal cross-references,
+  and link them briefly from docs/index.md under Development.
+- Docs(plan): mark plan_v3 complete. [Paul Magister]
+
+  All six phases are implemented, tested, documented and verified by CI.
+
+  Refs #16
+- Refactor(db): use content-level photos for grouping and scoring. [Paul
+  Magister]
+
+  Grouping and scoring operate on unique digests; locations are a GUI and
+  export concern. Regenerate CLI docs for the multi-root options.
+
+  Refs #16
+- Feat(gui): add folder view, location selection and settings page.
+  [Paul Magister]
+
+  Flat/folder library views, filter-aware folder counts, tri-state folder
+  selection, configurable tile metadata and a central settings page. Export
+  gains flat/tree layouts, deterministic collision names and optional JPEG
+  re-rendering with EXIF/ICC preservation.
+
+  Refs #16
+- Feat(metrics): add absolute blur score. [Paul Magister]
+
+  Map subject-region detail to a continuous 0..1 blur score with no dead
+  zone, keep blur_kind/confidence for defect classification, and expose the
+  score in CSV reports.
+
+  Refs #16
+- Feat(scan): scan multiple roots and reconcile content locations. [Paul
+  Magister]
+
+  Root de-overlap, one analysis per digest, location upsert/move, and
+  missing-location reconciliation now span every watched root. Previews and
+  GUI run artifacts move to the central cache.
+
+  Refs #16
+- Feat(db): add content-addressed schema v3 and locations. [Paul
+  Magister]
+
+  Photos are keyed by digest; photo_locations stores one row per watched path.
+  A forward migration rebuilds v2 databases, shares metrics/ratings across
+  duplicate content and keeps paths as locations.
+
+  Refs #16
+- Feat(core): add central appdata paths and layered settings. [Paul
+  Magister]
+
+  Central configuration and data now live under platform-specific appdata
+  directories, with environment overrides for tests and portable installs.
+  Project YAML layers over the central config; CLI overrides still win.
+
+  Refs #16
+- Next implementation stage. [Paul Magister]
+
+
+1.0.0 (2026-11-12)
+------------------
 
 Fix
 ~~~
@@ -11,6 +202,7 @@ Fix
 
 Other
 ~~~~~
+- Docs: Update HISTORY.md for release 1.0.0. [Paul Magister]
 - Docs(plan): mark plan_v2 complete. [Paul Magister]
 
   Refs #15
