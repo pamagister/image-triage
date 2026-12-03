@@ -2,8 +2,15 @@ Changelog
 =========
 
 
-(unreleased)
-------------
+1.0.2 (2026-12-03)
+------------------
+- Fix(build): activate setuptools_scm so distributions get the tag
+  version. [Paul Magister]
+- Chore: keep unrelated working tree changes out of the release commit.
+  [Paul Magister]
+- Fix(release): build distributions with the tag version. [Paul
+  Magister]
+- Docs: Update HISTORY.md for release 1.0.2. [Paul Magister]
 - Docs(install): document PyPI and source installation. [Paul Magister]
 
 
