@@ -25,11 +25,36 @@ explainable quotas and diversity rules. Originals are never modified or deleted.
 
 ## Installation
 
+### From PyPI
+
+```bash
+pip install image-triage
+image-triage doctor
+```
+
+`pipx` and `uv` work as well:
+
+```bash
+pipx install image-triage
+# or
+uv tool install image-triage
+```
+
+### From source
+
 Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
+git clone https://github.com/pamagister/image-triage.git
+cd image-triage
 uv sync
 uv run image-triage doctor
+```
+
+For development, install the dev and docs groups as well:
+
+```bash
+uv sync --all-groups
 ```
 
 The YOLO26 model is not committed. Install it explicitly when you want subject detection:
