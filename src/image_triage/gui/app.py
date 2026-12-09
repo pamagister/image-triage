@@ -17,21 +17,18 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from starlette.datastructures import QueryParams
 
-from image_triage.analysis.analyze import analyze_library
-from image_triage.analysis.pipeline import run_pipeline
 from image_triage.core.errors import UsageError
-from image_triage.core.models import BlurKind, ExportMode, OverrideSource, Photo
+from image_triage.core.models import BlurKind, OverrideSource, Photo
 from image_triage.core.settings import Settings, load_settings
 from image_triage.db.repository import Repository
-from image_triage.export.export import export_photos
 from image_triage.export.previews import preview_path
-from image_triage.grouping.build import build_groups_and_events
+from image_triage.gui.jobs import run_job
 from image_triage.gui.library_status import library_status
 from image_triage.gui.query import PAGE_SIZES, PhotoQuery, parse_photo_query
 from image_triage.gui.settings_files import replace_settings_files
 from image_triage.gui.similarity import find_similar
 from image_triage.io.scan import find_images
-from image_triage.scoring.score import score_library
+from image_triage.scoring.score import adjust_score_for_keep
 from image_triage.selection.presets import (
     FILTER_FIELD_KINDS,
     FILTER_FIELDS,
@@ -354,13 +351,9 @@ def _selection_pool(settings: Settings, photos: list[Photo], include_rejected: b
         return pool
     adjusted: list[Photo] = []
     for photo in pool:
-        if photo.keep is True:
-            bonus = 0.05
-        elif photo.keep is False:
-            bonus = -0.10
-        else:
-            bonus = 0.0
-        adjusted.append(replace(photo, score=max(0.0, min(1.0, float(photo.score) + bonus))))
+        adjusted_photo = replace(photo)
+        adjust_score_for_keep(adjusted_photo, photo.keep)  # no-op when keep is None
+        adjusted.append(adjusted_photo)
     return adjusted
 
 
@@ -456,121 +449,6 @@ def _folder_tree(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         else:
             parent["children"].append(node)
     return roots
-
-
-def _run_job(settings: Settings, job_id: int, kind: str, payload: dict[str, Any]) -> None:
-    repository = Repository.open(settings.database_path)
-    last_progress = 0.0
-    try:
-        repository.update_job(job_id, status="running", progress=0.05)
-        roots = settings.watched_roots
-        output = Path(settings.cache_path) / "gui-runs" / str(job_id)
-
-        def report_progress(event: dict[str, Any]) -> None:
-            nonlocal last_progress
-            if event.get("event") not in {"photo", "progress"}:
-                return
-            total = int(event.get("total") or 0)
-            done = int(event.get("done") or 0)
-            if total <= 0:
-                return
-            fraction = min(0.99, 0.05 + 0.9 * done / total)
-            if fraction >= last_progress + 0.01 or done == total:
-                repository.update_job(job_id, status="running", progress=fraction)
-                last_progress = fraction
-
-        if kind == "scan":
-            analysis = analyze_library(settings, repository, progress=report_progress)
-            build_groups_and_events(repository, settings)
-            score_library(repository, settings)
-            summary = {
-                "analysis": analysis.to_dict(),
-                "scored": repository.count_content(),
-                "removed": analysis.missing,
-            }
-        elif kind == "analyze":
-            result = analyze_library(settings, repository, progress=report_progress)
-            summary = result.to_dict()
-        elif kind == "select":
-            result = run_pipeline(
-                settings,
-                repository,
-                output=output,
-                top_n=int(payload.get("top_n", settings.selection.top_n)),
-                export=False,
-                progress=report_progress,
-            )
-            summary = result.to_dict()
-        elif kind in {"select-best", "select-group-best"}:
-            filters = _filters_from_mapping(
-                dict(payload.get("filters", {})), settings.gui.default_view
-            )
-            result = _selection_result(
-                settings,
-                repository,
-                filters,
-                n=int(payload.get("n", settings.selection.top_n)),
-                mode=str(payload.get("mode", "add")),
-                existing_ids=[int(value) for value in payload.get("existing_ids", [])],
-                include_rejected=bool(
-                    payload.get("include_rejected", settings.selection.include_rejected)
-                ),
-                group_best=kind == "select-group-best",
-                profile_name=payload.get("profile"),
-            )
-            summary = result
-        elif kind == "export":
-            mode = ExportMode.COPY
-            target = Path(payload["output"]).expanduser() if payload.get("output") else output
-            if any(_is_inside(target, root) for root in roots):
-                raise ValueError("the export target must be outside every library root")
-            scope = payload.get("scope", "filtered")
-            if scope == "selected":
-                location_ids = [int(value) for value in payload.get("location_ids", [])]
-                photos = [
-                    photo
-                    for photo in (repository.photo_by_location(lid) for lid in location_ids)
-                    if photo is not None
-                ]
-            else:
-                photos = repository.list_photos(
-                    **{
-                        key: value
-                        for key, value in payload.get("filters", {}).items()
-                        if value not in (None, "", [])
-                    }
-                )
-            if not photos:
-                raise ValueError(f"no photos to export for scope '{scope}'")
-            layout = str(payload.get("layout", settings.export.layout))
-            rerender = bool(payload.get("rerender", settings.export.rerender))
-            max_long_edge = payload.get("max_long_edge", settings.export.max_long_edge)
-            jpeg_quality = int(payload.get("jpeg_quality", settings.export.jpeg_quality))
-            exported = export_photos(
-                photos,
-                roots[0] if roots else Path("."),
-                target,
-                mode,
-                layout=layout,
-                rerender=rerender,
-                max_long_edge=None if max_long_edge in (None, "") else int(max_long_edge),
-                jpeg_quality=jpeg_quality,
-            )
-            summary = {
-                "exported": len(exported),
-                "output": str(target),
-                "mode": mode.value,
-                "layout": layout,
-                "rerendered": rerender,
-                "scope": scope,
-            }
-        else:
-            raise ValueError(f"unknown job kind: {kind}")
-        repository.update_job(job_id, status="completed", progress=1.0, result=summary)
-    except Exception as exc:  # background worker must never crash the server
-        repository.update_job(job_id, status="failed", result={"error": str(exc)})
-    finally:
-        repository.close()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -758,7 +636,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if status.empty and not _active_jobs(repo):
             job_id = repo.create_job("scan", {})
             threading.Thread(
-                target=_run_job,
+                target=run_job,
                 args=(_current_settings(request), job_id, "scan", {}),
                 daemon=True,
             ).start()
@@ -882,7 +760,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
         job_id = repo.create_job("export", payload)
         thread = threading.Thread(
-            target=_run_job,
+            target=run_job,
             args=(settings, job_id, "export", payload),
             daemon=True,
         )
@@ -968,7 +846,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if repo.count_photos(**filters) > BEST_N_JOB_THRESHOLD:
             job_id = repo.create_job("select-best", payload_data)
             thread = threading.Thread(
-                target=_run_job,
+                target=run_job,
                 args=(settings, job_id, "select-best", payload_data),
                 daemon=True,
             )
@@ -1013,7 +891,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if repo.count_photos(**filters) > BEST_N_JOB_THRESHOLD:
             job_id = repo.create_job("select-group-best", payload_data)
             thread = threading.Thread(
-                target=_run_job,
+                target=run_job,
                 args=(settings, job_id, "select-group-best", payload_data),
                 daemon=True,
             )
@@ -1670,7 +1548,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return RedirectResponse("/jobs", status_code=303)
         job_id = repo.create_job("scan", {})
         thread = threading.Thread(
-            target=_run_job,
+            target=run_job,
             args=(_current_settings(request), job_id, "scan", {}),
             daemon=True,
         )

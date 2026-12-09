@@ -102,6 +102,25 @@ def rate_photos(photos: list[Photo], settings: Settings) -> None:
                 photo.rating = 3
 
 
+#: Score bonus applied when a photo is kept/accepted (capped at 1.0).
+KEEP_BONUS = 0.05
+#: Score penalty applied when a photo is rejected (floored at 0.0).
+REJECT_PENALTY = 0.10
+
+
+def adjust_score_for_keep(photo: Photo, keep: bool | None) -> None:
+    """Apply the soft keep/reject score adjustment to ``photo`` in place.
+
+    keep True adds :data:`KEEP_BONUS` capped at 1.0; keep False subtracts
+    :data:`REJECT_PENALTY` floored at 0.0. keep None is a no-op. The adjustment
+    is intentionally soft so later runs can still re-score from the metrics.
+    """
+    if keep is True:
+        photo.score = min(1.0, photo.score + KEEP_BONUS)
+    elif keep is False:
+        photo.score = max(0.0, photo.score - REJECT_PENALTY)
+
+
 def apply_overrides(photos: list[Photo], overrides: list[Override]) -> None:
     """Apply soft CLI/GUI signals without changing originals.
 
@@ -116,10 +135,7 @@ def apply_overrides(photos: list[Photo], overrides: list[Override]) -> None:
             continue
         if override.rating is not None:
             photo.rating = override.rating
-        if override.keep is True:
-            photo.score = min(1.0, photo.score + 0.05)
-        elif override.keep is False:
-            photo.score = max(0.0, photo.score - 0.10)
+        adjust_score_for_keep(photo, override.keep)
 
 
 def score_library(repository: Repository, settings: Settings) -> list[Photo]:

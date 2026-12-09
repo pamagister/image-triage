@@ -18,7 +18,12 @@ from image_triage.core.models import BlurKind, Metrics, Override, OverrideSource
 from image_triage.core.settings import load_settings
 from image_triage.grouping.events import detect_events
 from image_triage.grouping.similarity import group_photos
-from image_triage.scoring.score import apply_overrides, rate_photos, score_photo
+from image_triage.scoring.score import (
+    adjust_score_for_keep,
+    apply_overrides,
+    rate_photos,
+    score_photo,
+)
 
 T0 = datetime(2024, 1, 1, 12, 0, tzinfo=UTC)
 
@@ -198,6 +203,31 @@ def test_soft_overrides_influence_rating_and_score() -> None:
     )
     assert photo.rating == 5
     assert photo.score == pytest.approx(0.55)
+
+
+def test_adjust_score_for_keep_bonus_penalty_cap_floor() -> None:
+    """keep True/False adjust the score with cap/floor; keep None is a no-op."""
+    photo = _photo("a.jpg", sharpness=0.5, composition=0.5, aesthetic=0.5)
+    photo.id = 1
+    photo.score = 0.5
+
+    adjust_score_for_keep(photo, None)
+    assert photo.score == pytest.approx(0.5)  # keep None: unchanged
+
+    adjust_score_for_keep(photo, True)
+    assert photo.score == pytest.approx(0.55)  # +0.05
+
+    photo.score = 0.97
+    adjust_score_for_keep(photo, True)
+    assert photo.score == pytest.approx(1.0)  # capped at 1.0
+
+    photo.score = 0.05
+    adjust_score_for_keep(photo, False)
+    assert photo.score == pytest.approx(0.0)  # floored at 0.0
+
+    photo.score = 0.5
+    adjust_score_for_keep(photo, False)
+    assert photo.score == pytest.approx(0.4)  # -0.10
 
 
 def test_score_cli_after_analyze(photo_dir: Path, tmp_path: Path) -> None:
