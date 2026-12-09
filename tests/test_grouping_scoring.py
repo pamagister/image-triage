@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -219,3 +220,92 @@ def test_score_cli_after_analyze(photo_dir: Path, tmp_path: Path) -> None:
     assert summary["groups"] >= 1
     assert summary["events"] >= 1
     assert len(summary["top"]) == 4
+
+
+def test_grouping_burst_duplicate_hash_embedding_unrelated() -> None:
+    """Regression test: group_photos keeps previous semantics on a burst.
+
+    The burst contains digest duplicates (a/b), a hash-close pair (c/d), an
+    embedding-close pair (a/e via cosine similarity), an unrelated photo with
+    a zero-norm embedding (z), and pairs matching on neither signal. Expected
+    group ids are derived from the previous algorithm's semantics and must be
+    identical after the pre-normalization + same-component-skip optimization.
+    """
+    settings = load_settings(None)
+    left_bits = list(range(0, 32))
+    right_bits = list(range(32, 64))
+    photos = [
+        _photo("a.jpg", taken=T0, digest="dup", phash=_hash(left_bits), embedding=[1.0, 0.0]),
+        _photo("b.jpg", taken=T0, digest="dup", phash=_hash(left_bits)),
+        _photo("c.jpg", taken=T0, phash=_hash(right_bits)),
+        _photo("d.jpg", taken=T0, phash=_hash(right_bits + [1])),
+        _photo(
+            "e.jpg",
+            taken=T0,
+            phash=_hash(list(range(32, 40))),
+            embedding=[1.0, 0.001],
+        ),
+        _photo(
+            "z.jpg",
+            taken=T0,
+            phash=_hash(list(range(16, 48))),
+            embedding=[0.0, 0.0],
+        ),
+    ]
+    assert group_photos(photos, settings.similarity) == [1, 1, 2, 2, 1, 3]
+
+
+def test_grouping_inner_loop_pre_normalizes_norms(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Smoke/benchmark check: N=600 in-window photos.
+
+    All photos carry an embedding and all pairwise hash distances exceed the
+    threshold, so the previous algorithm would evaluate the embedding norm
+    product once per candidate pair (~360k norm calls). The optimized version
+    pre-normalizes once per photo (600 norm calls). Grouping is deterministic:
+    embedding axes repeat every 128 photos, so each axis class forms one
+    group and all cross-axis pairs stay separate. No wall-clock assertion is
+    made in CI; the norm-call counter proves the complexity change and the
+    explicit ids prove identical grouping.
+    """
+    from image_triage.grouping import similarity as similarity_module
+
+    settings = load_settings(None)
+    count = 600
+    rng = random.Random(20261209)
+    used_hashes: list[int] = []
+    phashes: list[str] = []
+    for _ in range(count):
+        while True:
+            candidate = rng.getrandbits(64)
+            if all((candidate ^ previous).bit_count() > 12 for previous in used_hashes):
+                used_hashes.append(candidate)
+                break
+        bits = np.zeros(64, dtype=bool)
+        for bit in range(64):
+            bits[bit] = (candidate >> bit) & 1
+        phashes.append(str(imagehash.ImageHash(bits.reshape(8, 8))))
+
+    photos = [
+        _photo(
+            f"{index:04d}.jpg",
+            taken=T0,
+            phash=phashes[index],
+            embedding=[1.0 if axis == index % 128 else 0.0 for axis in range(128)],
+        )
+        for index in range(count)
+    ]
+
+    norm_calls = 0
+    original_norm = np.linalg.norm
+
+    def counting_norm(x: object, *args: object, **kwargs: object) -> float:
+        nonlocal norm_calls
+        norm_calls += 1
+        return original_norm(x, *args, **kwargs)
+
+    monkeypatch.setattr(similarity_module.np.linalg, "norm", counting_norm)
+
+    groups = group_photos(photos, settings.similarity)
+
+    assert norm_calls == count  # O(n) pre-normalization, not O(n * window)
+    assert groups == [(index % 128) + 1 for index in range(count)]

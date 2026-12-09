@@ -51,10 +51,20 @@ def group_photos(photos: list[Photo], settings: SimilaritySettings) -> list[int]
             union(first, index)
 
     hashes = [_hash(photo) for photo in photos]
-    embeddings = [
-        np.asarray(photo.embedding, dtype=np.float32) if photo.embedding else None
-        for photo in photos
-    ]
+
+    # Pre-normalize embeddings once: (vector, norm) per photo, or None when the
+    # photo has no embedding. The pair guard keeps the exact
+    # `norm_a * norm_b > 1e-9` semantics of the previous per-pair computation,
+    # so zero/near-zero norms behave identically (norm is computed once instead
+    # of once per candidate pair).
+    embeddings: list[tuple[np.ndarray, float] | None] = []
+    for photo in photos:
+        if photo.embedding is None:
+            embeddings.append(None)
+        else:
+            vector = np.asarray(photo.embedding, dtype=np.float32)
+            embeddings.append((vector, float(np.linalg.norm(vector))))
+
     order = sorted(
         range(count),
         key=lambda index: (photos[index].taken or photos[index].path, photos[index].path),
@@ -63,25 +73,29 @@ def group_photos(photos: list[Photo], settings: SimilaritySettings) -> list[int]
         current_time = photos[index].taken
         if current_time is None:
             continue
+        current_root = find(index)
+        current_hash = hashes[index]
+        current_embedding = embeddings[index]
         for previous_index in reversed(order[:position]):
             previous_time = photos[previous_index].taken
             if previous_time is None:
                 continue
             if (current_time - previous_time).total_seconds() > settings.max_time_gap_s:
                 break
+            # Union-find is transitive and idempotent, so comparing two photos
+            # already in the same component cannot change the grouping outcome.
+            if find(previous_index) == current_root:
+                continue
             similar = False
-            current_hash, previous_hash = hashes[index], hashes[previous_index]
+            previous_hash = hashes[previous_index]
             if current_hash is not None and previous_hash is not None:
                 similar = (current_hash - previous_hash) <= settings.max_hash_distance
-            if not similar:
-                current_embedding = embeddings[index]
+            if not similar and current_embedding is not None:
                 previous_embedding = embeddings[previous_index]
-                if current_embedding is not None and previous_embedding is not None:
-                    norms = float(np.linalg.norm(current_embedding)) * float(
-                        np.linalg.norm(previous_embedding)
-                    )
+                if previous_embedding is not None:
+                    norms = current_embedding[1] * previous_embedding[1]
                     if norms > 1e-9:
-                        similarity = float(current_embedding @ previous_embedding) / norms
+                        similarity = float(current_embedding[0] @ previous_embedding[0]) / norms
                         similar = similarity >= settings.min_embedding_similarity
             if similar:
                 union(index, previous_index)
