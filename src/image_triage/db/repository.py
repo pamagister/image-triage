@@ -1922,6 +1922,38 @@ class Repository:
             for row in self.connection.execute("SELECT id FROM jobs ORDER BY id DESC")
         ]
 
+    def fail_interrupted_jobs(self) -> int:
+        """Mark jobs left in ``running`` by a server restart as ``failed``.
+
+        Jobs run on daemon threads (``gui/jobs.py:run_job``). If the GUI
+        process dies mid-flight, those jobs stay ``running`` forever and the
+        UI keeps showing them as active. Mark them ``failed`` with an
+        ``{"error": "interrupted by server restart"}`` result -- the same
+        shape as the failure path in ``gui/jobs.py`` -- and return the number
+        of rows marked.
+
+        Only ``running`` jobs are touched. Jobs are created as ``pending`` and
+        their thread sets them to ``running`` in the same request handler
+        (``gui/app.py``), so a crash can leave a ``pending`` job only in the
+        tiny window between ``create_job`` and ``Thread.start``. Marking
+        ``pending`` jobs failed would conflate "never started" with
+        "interrupted", so they are left untouched and can be re-created by the
+        user.
+        """
+        result = json.dumps({"error": "interrupted by server restart"}, sort_keys=True)
+        with self.connection:
+            cursor = self.connection.execute(
+                """
+                UPDATE jobs
+                SET status = 'failed',
+                    result = ?,
+                    updated_at = ?
+                WHERE status = 'running'
+                """,
+                (result, _iso(utcnow())),
+            )
+        return cursor.rowcount
+
 
 def open_repository(db_path: str | Path) -> Repository:
     """Convenience wrapper around :meth:`Repository.open`."""

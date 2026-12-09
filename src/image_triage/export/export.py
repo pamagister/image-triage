@@ -37,13 +37,12 @@ def _flat_target(output_root: Path, source_name: str, used: set[str]) -> Path:
 
 
 def _tree_target(output_root: Path, relative: str, root_path: str, used: set[str]) -> Path:
-    """Reconstruct the relative folder tree; disambiguate identical relative paths."""
+    """Reconstruct the relative folder tree; disambiguate identical relative paths.
+
+    ``root_path`` is kept in the signature for compatibility; identical relative
+    paths from different roots are disambiguated by the collision loop below.
+    """
     relative_path = Path(relative)
-    parts = relative_path.parts
-    if len(parts) > 1 and len({root_path}) > 0:
-        # Two roots can contain the same relative path. Prefer the relative tree and only
-        # disambiguate when a collision actually occurs.
-        pass
     candidate = relative_path.as_posix()
     if candidate in used:
         stem = relative_path.stem

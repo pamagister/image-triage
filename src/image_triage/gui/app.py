@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import replace
 from datetime import datetime
@@ -47,6 +48,8 @@ from image_triage.selection.profiles import (
     profiles_yaml,
 )
 from image_triage.selection.select import best_per_group, select_photos
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).parent
 TEMPLATES = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -455,6 +458,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the FastAPI application around a settings object."""
     app = FastAPI(title="Image Triage", version="1.0")
     app.state.settings = settings or load_settings()
+    # Recover jobs killed mid-flight by a previous server restart (P5-W01)
+    # before serving. A recovery failure must not prevent app creation.
+    try:
+        repo = Repository.open(app.state.settings.database_path)
+        try:
+            recovered = repo.fail_interrupted_jobs()
+        finally:
+            repo.close()
+        if recovered:
+            logger.info("marked %d interrupted jobs as failed", recovered)
+    except Exception as exc:  # pragma: no cover - DB unavailable must not take down the app
+        logger.warning("could not recover interrupted jobs: %s", exc)
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
     def repository(request: Request) -> Repository:

@@ -214,6 +214,49 @@ def test_duplicate_scan_requests_do_not_start_parallel_jobs(
     assert len(scans) == 1
 
 
+def test_create_app_fails_interrupted_jobs(photo_dir: Path, tmp_path: Path) -> None:
+    """A restart marks running jobs failed; pending and completed jobs are untouched."""
+    settings = _settings(photo_dir, tmp_path)
+    repository = Repository.open(settings.database_path)
+    try:
+        running = repository.create_job("scan", {})
+        repository.update_job(running, status="running", progress=0.42)
+        pending = repository.create_job("analyze", {})
+        completed = repository.create_job("select", {})
+        repository.update_job(completed, status="completed", progress=1.0, result={"scored": 4})
+    finally:
+        repository.close()
+
+    # create_app() recovers interrupted jobs before serving.
+    create_app(settings)
+
+    repository = Repository.open(settings.database_path)
+    try:
+        assert repository.get_job(running)["status"] == "failed"
+        assert repository.get_job(running)["result"] == {"error": "interrupted by server restart"}
+        assert repository.get_job(pending)["status"] == "pending"
+        assert repository.get_job(completed)["status"] == "completed"
+        # Nothing left to recover: return/count semantics (idempotent).
+        assert repository.fail_interrupted_jobs() == 0
+    finally:
+        repository.close()
+
+    # A direct call reports how many rows it marked.
+    repository = Repository.open(settings.database_path)
+    try:
+        late = repository.create_job("export", {})
+        repository.update_job(late, status="running", progress=0.1)
+    finally:
+        repository.close()
+    repository = Repository.open(settings.database_path)
+    try:
+        assert repository.fail_interrupted_jobs() == 1
+        assert repository.get_job(late)["status"] == "failed"
+        assert repository.get_job(late)["result"] == {"error": "interrupted by server restart"}
+    finally:
+        repository.close()
+
+
 def test_multi_select_rating_filter_returns_both_values(photo_dir: Path, tmp_path: Path) -> None:
     settings = load_settings(
         None,
