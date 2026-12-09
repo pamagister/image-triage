@@ -126,13 +126,14 @@ Usage: python -m image_triage apply [OPTIONS]
  Read a plan and export its selected originals.                                                     
                                                                                                     
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --input         <path>  Photo library root.                                                      │
-│ --plan          <path>  Selection plan JSON.                                                     │
-│ --output        <path>  Export root.                                                             │
-│ --mode          <str>   copy, hardlink or symlink.                                               │
-│ --json          <bool>  Emit JSON.                                                               │
-│ --config        <path>  YAML config file.                                                        │
-│ --help          <bool>  Show this message and exit.                                              │
+│ --input          <path>  Photo library root.                                                     │
+│ --plan           <path>  Selection plan JSON.                                                    │
+│ --output         <path>  Export root.                                                            │
+│ --mode           <str>   copy, hardlink or symlink.                                              │
+│ --json           <bool>  Emit JSON.                                                              │
+│ --dry-run        <bool>  Preview the export without writing anything.                            │
+│ --config         <path>  YAML config file.                                                       │
+│ --help           <bool>  Show this message and exit.                                             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -149,6 +150,7 @@ Usage: python -m image_triage export [OPTIONS]
 │ --mode                <str>   copy, hardlink or symlink.                                         │
 │ --run-id              <str>   Selection run id.                                                  │
 │ --json                <bool>  Emit JSON.                                                         │
+│ --dry-run             <bool>  Preview the export without writing anything.                       │
 │ --config              <path>  YAML config file.                                                  │
 │ --help                <bool>  Show this message and exit.                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

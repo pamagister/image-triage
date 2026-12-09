@@ -13,7 +13,7 @@ from image_triage.cli.output import emit_json
 from image_triage.core.errors import InputError
 from image_triage.core.models import ExportMode
 from image_triage.db.repository import Repository
-from image_triage.export.export import export_photos
+from image_triage.export.export import export_photos, plan_export
 
 
 def _plan_paths(path: Path) -> list[str]:
@@ -38,6 +38,9 @@ def apply(
     output: Path | None = typer.Option(None, "--output", help="Export root."),
     mode: str | None = typer.Option(None, "--mode", help="copy, hardlink or symlink."),
     json_output: bool = typer.Option(False, "--json", help="Emit JSON."),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Preview the export without writing anything."
+    ),
     config: Path | None = typer.Option(None, "--config", help="YAML config file."),
 ) -> None:
     """Read a plan and export its selected originals."""
@@ -61,6 +64,36 @@ def apply(
         repository.close()
 
     target = output or Path("selected")
+    if dry_run:
+        planned = plan_export(
+            photos,
+            root,
+            target,
+            ExportMode(mode or settings.report.export_mode),
+        )
+        if json_output:
+            emit_json(
+                {
+                    "plan": str(plan_file),
+                    "output": str(target),
+                    "mode": (mode or settings.report.export_mode),
+                    "dry_run": True,
+                    "count": len(planned),
+                    "entries": [
+                        {
+                            "source": str(entry.source),
+                            "target": str(entry.target),
+                            "action": entry.action,
+                        }
+                        for entry in planned
+                    ],
+                }
+            )
+        else:
+            typer.echo(f"would export {len(planned)} photos to {target} (dry run)")
+            for entry in planned:
+                typer.echo(f"  {entry.action}: {entry.source} -> {entry.target}")
+        return
     exported = export_photos(photos, root, target, ExportMode(mode or settings.report.export_mode))
     if json_output:
         emit_json(

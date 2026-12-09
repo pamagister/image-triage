@@ -99,16 +99,16 @@ queries per photo.
 
 **Phase gate:** `uv run pytest tests/test_core.py tests/test_multi_root.py tests/test_library_ui.py -q` green.
 
-## Phase 3: `--dry-run` for export / apply `[ ]` — Refs #49
+## Phase 3: `--dry-run` for export / apply `[x]` — Refs #49
 
 **Objective:** Users can preview exactly which files `export` and `apply`
 would write, where, and how (copy/hardlink/symlink/re-render), without
 writing anything.
 
-- [ ] P3-W01: Add `plan_export(...)` to `export/export.py` sharing target
+- [x] P3-W01: Add `plan_export(...)` to `export/export.py` sharing target
       resolution with `export_photos`; remove no filesystem effects
       (assert output dir not created / no files in tests).
-- [ ] P3-W02: Add `--dry-run` to CLI `export` and `apply` (human and
+- [x] P3-W02: Add `--dry-run` to CLI `export` and `apply` (human and
       `--json` output: count, mode, per-file source/target/action);
       update CLI contract tests. Run `make syncdocs` if generated CLI docs
       change, and include the regenerated files.
@@ -191,10 +191,10 @@ the keep/accept score adjustment exists exactly once.
 
 - **Mode:** autopilot
 - **Plan:** `docs/plans/2026-12-09-improvements.md`
-- **Completed:** P1 (6bc060e, CI green on rerun 48370558912 — browser test
-  flaky), P2 (this commit, Refs #48)
-- **Active:** P3 `--dry-run` for export/apply (Refs #49)
-- **Next:** P3-W01
+- **Completed:** P1 (6bc060e), P2 (f9f7db9), P3 (this commit, Refs #49;
+  incl. regenerated `docs/usage/cli.md` via `make syncdocs`)
+- **Active:** P4 GUI extraction (Refs #50)
+- **Next:** P4-W01
 - **Relevant files:** `src/image_triage/grouping/similarity.py` (21-93),
   `src/image_triage/db/repository.py` (708-745, 1055-1143),
   `src/image_triage/export/export.py` (37-129),
@@ -205,8 +205,8 @@ the keep/accept score adjustment exists exactly once.
   shared bonus (full route split deferred).
 - **Blockers:** none. Pre-existing untracked `.idea/`, `.serena/`,
   `reports/` must stay out of commits.
-- **Last verified:** 2026-12-09, P2: `pytest tests/test_core.py -q` 16 passed
-  (main-agent re-run), subagent ran core+multi_root+library_ui+gui = 108
-  passed, ruff clean. CI pending for this commit.
+- **Last verified:** 2026-12-09, P3: `pytest tests/test_cli_contract.py
+  tests/test_selection_report.py -q` 19 passed (main-agent re-run), ruff
+  clean. CI pending for this commit.
 - **Context status:** needs-fresh-session — each phase in a fresh subagent
   session; this handoff is the contract.

@@ -12,7 +12,7 @@ from image_triage.cli.output import emit_json
 from image_triage.core.errors import InputError
 from image_triage.core.models import ExportMode, Photo
 from image_triage.db.repository import Repository
-from image_triage.export.export import export_photos
+from image_triage.export.export import export_photos, plan_export
 
 
 def _selected_photos(repository: Repository, run_id: str | None) -> list[Photo]:
@@ -33,6 +33,9 @@ def export(
     mode: str | None = typer.Option(None, "--mode", help="copy, hardlink or symlink."),
     run_id: str | None = typer.Option(None, "--run-id", help="Selection run id."),
     json_output: bool = typer.Option(False, "--json", help="Emit JSON."),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Preview the export without writing anything."
+    ),
     config: Path | None = typer.Option(None, "--config", help="YAML config file."),
 ) -> None:
     """Export selected originals, preserving their paths relative to the input root."""
@@ -48,6 +51,40 @@ def export(
         repository.close()
     if not photos:
         raise InputError("no selection found; run select or run first")
+    if dry_run:
+        planned = plan_export(
+            photos,
+            input_root,
+            output,
+            ExportMode(mode or settings.export.mode),
+            layout=settings.export.layout,
+            rerender=settings.export.rerender,
+            max_long_edge=settings.export.max_long_edge,
+            jpeg_quality=settings.export.jpeg_quality,
+        )
+        if json_output:
+            emit_json(
+                {
+                    "input": str(input_root),
+                    "output": str(output),
+                    "mode": mode or settings.export.mode,
+                    "dry_run": True,
+                    "count": len(planned),
+                    "entries": [
+                        {
+                            "source": str(entry.source),
+                            "target": str(entry.target),
+                            "action": entry.action,
+                        }
+                        for entry in planned
+                    ],
+                }
+            )
+        else:
+            typer.echo(f"would export {len(planned)} photos to {output} (dry run)")
+            for entry in planned:
+                typer.echo(f"  {entry.action}: {entry.source} -> {entry.target}")
+        return
     exported = export_photos(
         photos,
         input_root,
