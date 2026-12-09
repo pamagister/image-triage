@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -360,5 +362,150 @@ def test_not_rejected_status_filter_excludes_only_rejected(tmp_path: Path) -> No
 
         matches = repository.list_photos(status=["not_rejected"])
         assert {photo.id for photo in matches} == {accepted, undecided}
+    finally:
+        repository.close()
+
+
+@contextmanager
+def count_detection_embedding_selects(
+    connection: sqlite3.Connection,
+) -> Iterator[dict[str, int]]:
+    """Count SELECT statements touching detections/embeddings on ``connection``."""
+    counter: dict[str, int] = {"n": 0}
+
+    def tracer(statement: str) -> None:
+        text = statement.strip()
+        if text.upper().startswith("SELECT") and (
+            "detections" in text.lower() or "embeddings" in text.lower()
+        ):
+            counter["n"] += 1
+
+    connection.set_trace_callback(tracer)
+    try:
+        yield counter
+    finally:
+        connection.set_trace_callback(None)
+
+
+def detection_summary(photo: Photo) -> list[tuple[str, float, tuple[float, float, float, float]]]:
+    """Detections in the order returned by the repository (label, confidence, box)."""
+    return [(det.label, det.confidence, det.box) for det in photo.detections]
+
+
+def test_batch_detections_embeddings_match_per_photo_path(tmp_path: Path) -> None:
+    """Batch-loaded detections/embeddings equal the per-photo path, ordering included."""
+    repository = Repository.open(tmp_path / "state.db")
+    try:
+        multi = [
+            Detection("zebra", 0.5, (0.1, 0.2, 0.3, 0.4)),
+            Detection("antelope", 0.9, (0.2, 0.3, 0.4, 0.5)),
+            Detection("mammal", 0.9, (0.0, 0.0, 0.1, 0.1)),
+        ]
+        photos = [
+            replace(
+                _photo(f"img_{i:03d}.jpg", digest=f"digest-{i}"),
+                detections=multi if i % 2 == 0 else [Detection("bird", 0.7, (0.0, 0.0, 0.2, 0.2))],
+                embedding=[0.1 * i, 0.2 * i] if i % 3 == 0 else None,
+            )
+            for i in range(6)
+        ]
+        # Provided but absent: empty detections / no embedding must not re-query.
+        photos.append(replace(_photo("plain.jpg", digest="plain"), detections=[], embedding=None))
+        ids = [repository.upsert_photo(photo) for photo in photos]
+
+        per_photo = {pid: repository.photo_by_id(pid) for pid in ids}
+        assert set(per_photo) == set(ids)
+
+        for fetch in (repository.list_photos, repository.all_photos, repository.all_content):
+            fetched = fetch()
+            assert {p.id for p in fetched} == set(ids)
+            for photo in fetched:
+                expected = per_photo[photo.id]
+                assert detection_summary(photo) == detection_summary(expected)
+                assert photo.embedding == expected.embedding
+
+        location_ids = [
+            p.location_id for p in repository.list_photos() if p.location_id is not None
+        ]
+        by_location = repository.photos_by_locations(location_ids)
+        assert {p.id for p in by_location} == set(ids)
+        for photo in by_location:
+            expected = per_photo[photo.id]
+            assert detection_summary(photo) == detection_summary(expected)
+            assert photo.embedding == expected.embedding
+
+        run = Run(
+            id="run-1",
+            command="select",
+            started_at=datetime(2024, 5, 1, tzinfo=UTC),
+            status=RunStatus.COMPLETED,
+            counts={"selected": 1},
+        )
+        repository.save_run(run)
+        repository.set_selection(
+            "run-1", [Selection(pid, rank + 1, 0.5, "best") for rank, pid in enumerate(ids)]
+        )
+        selected = repository.get_selection("run-1")
+        assert [p.id for p in selected] == ids
+        for photo in selected:
+            assert photo.selected is True
+            expected = per_photo[photo.id]
+            assert detection_summary(photo) == detection_summary(expected)
+            assert photo.embedding == expected.embedding
+    finally:
+        repository.close()
+
+
+def test_list_photos_bounded_detection_embedding_queries(tmp_path: Path) -> None:
+    """Listing a page issues O(1) detections/embeddings queries, not 2 per photo."""
+    repository = Repository.open(tmp_path / "state.db")
+    try:
+        with count_detection_embedding_selects(repository.connection) as counter:
+            assert repository.list_photos() == []
+        assert counter["n"] == 0
+
+        count = 20
+        ids = [
+            repository.upsert_photo(_photo(f"img_{i:03d}.jpg", digest=f"d{i}"))
+            for i in range(count)
+        ]
+
+        with count_detection_embedding_selects(repository.connection) as counter:
+            batched = repository.list_photos(limit=count)
+        assert len(batched) == count
+        # One chunked IN query for detections and one for embeddings.
+        assert counter["n"] <= 2, counter["n"]
+
+        # The legacy per-photo path hits both tables once per photo (2 * N).
+        with count_detection_embedding_selects(repository.connection) as counter:
+            [repository.photo_by_id(pid) for pid in ids]
+        assert counter["n"] == 2 * count
+    finally:
+        repository.close()
+
+
+def test_list_photos_chunks_ids_above_batch_limit(tmp_path: Path) -> None:
+    """More than 500 photo ids are chunked; results stay identical to the per-photo path."""
+    repository = Repository.open(tmp_path / "state.db")
+    try:
+        count = 520
+        ids = [
+            repository.upsert_photo(_photo(f"img_{i:06d}.jpg", digest=f"d{i}"))
+            for i in range(count)
+        ]
+        per_photo = {pid: repository.photo_by_id(pid) for pid in ids}
+
+        with count_detection_embedding_selects(repository.connection) as counter:
+            batched = repository.list_photos(limit=count)
+        assert len(batched) == count
+        # 2 chunks x (detections + embeddings).
+        assert counter["n"] == 4, counter["n"]
+
+        by_id = {p.id: p for p in batched}
+        assert set(by_id) == set(ids)
+        for pid, photo in by_id.items():
+            expected = per_photo[pid]
+            assert detection_summary(photo) == detection_summary(expected)
+            assert photo.embedding == expected.embedding
     finally:
         repository.close()

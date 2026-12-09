@@ -79,15 +79,15 @@ norms per pair and skips comparisons between photos already connected.
 
 **Phase gate:** `uv run pytest tests/test_grouping_scoring.py -q` green.
 
-## Phase 2: Repository N+1 elimination `[ ]` — Refs #48
+## Phase 2: Repository N+1 elimination `[x]` — Refs #48
 
 **Objective:** Library listing cost no longer scales with 2 extra SQL
 queries per photo.
 
-- [ ] P2-W01: Batch-fetch detections and embeddings for list results
+- [x] P2-W01: Batch-fetch detections and embeddings for list results
       (`list_photos`, `all_photos`, selection-run listing) with chunked
       `IN` queries; single-photo lookups unchanged.
-- [ ] P2-W02: Test that detections/embeddings are identical to the
+- [x] P2-W02: Test that detections/embeddings are identical to the
       per-photo path (ordering included) and a query-count regression test
       (e.g. via `connection.set_trace_callback`) bounding queries for a
       page of photos.
@@ -191,9 +191,10 @@ the keep/accept score adjustment exists exactly once.
 
 - **Mode:** autopilot
 - **Plan:** `docs/plans/2026-12-09-improvements.md`
-- **Completed:** P1 (grouping perf, Refs #47, this commit); analysis (2026-12-09)
-- **Active:** P2 Repository N+1 (Refs #48)
-- **Next:** P2-W01
+- **Completed:** P1 (6bc060e, CI green on rerun 48370558912 — browser test
+  flaky), P2 (this commit, Refs #48)
+- **Active:** P3 `--dry-run` for export/apply (Refs #49)
+- **Next:** P3-W01
 - **Relevant files:** `src/image_triage/grouping/similarity.py` (21-93),
   `src/image_triage/db/repository.py` (708-745, 1055-1143),
   `src/image_triage/export/export.py` (37-129),
@@ -204,7 +205,8 @@ the keep/accept score adjustment exists exactly once.
   shared bonus (full route split deferred).
 - **Blockers:** none. Pre-existing untracked `.idea/`, `.serena/`,
   `reports/` must stay out of commits.
-- **Last verified:** 2026-12-09, P1: `pytest tests/test_grouping_scoring.py -q`
-  10 passed, ruff clean (main-agent re-run). CI pending for this commit.
-- **Context status:** needs-fresh-session — P1 done in a fresh subagent
-  session; next phase starts in a new session from this handoff.
+- **Last verified:** 2026-12-09, P2: `pytest tests/test_core.py -q` 16 passed
+  (main-agent re-run), subagent ran core+multi_root+library_ui+gui = 108
+  passed, ruff clean. CI pending for this commit.
+- **Context status:** needs-fresh-session — each phase in a fresh subagent
+  session; this handoff is the contract.

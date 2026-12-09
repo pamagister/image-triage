@@ -96,6 +96,14 @@ _LOCATION_SELECT = (
     """
 )
 
+# Sentinel passed to _row_to_photo when detections/embeddings have not been
+# pre-fetched: it (re)queries per photo. An explicitly passed empty list / None
+# means "provided but absent" and must not trigger a query.
+_NOT_FETCHED: object = object()
+
+# SQLite caps host variables per query (default 999); chunking keeps IN lists safe.
+_BATCH_CHUNK_SIZE = 500
+
 
 class Repository:
     """All database access used by the pipeline, CLI and GUI."""
@@ -539,18 +547,28 @@ class Repository:
         wanted = [int(value) for value in location_ids]
         if not wanted:
             return []
-        photos: list[Photo] = []
+        rows: list[sqlite3.Row] = []
         for start in range(0, len(wanted), 500):
             chunk = wanted[start : start + 500]
             placeholders = ", ".join("?" for _ in chunk)
-            rows = self.connection.execute(
-                _LOCATION_SELECT
-                + f" WHERE l.id IN ({placeholders}) AND l.available = 1 "
-                + "ORDER BY p.taken, r.path, l.relative_path",
-                tuple(chunk),
-            ).fetchall()
-            photos.extend(self._row_to_photo(row) for row in rows)
-        return photos
+            rows.extend(
+                self.connection.execute(
+                    _LOCATION_SELECT
+                    + f" WHERE l.id IN ({placeholders}) AND l.available = 1 "
+                    + "ORDER BY p.taken, r.path, l.relative_path",
+                    tuple(chunk),
+                ).fetchall()
+            )
+        detections_by_id = self._detections_by_photo_id([int(row["id"]) for row in rows])
+        embeddings_by_id = self._embedding_by_photo_id([int(row["id"]) for row in rows])
+        return [
+            self._row_to_photo(
+                row,
+                detections=detections_by_id[int(row["id"])],
+                embedding=embeddings_by_id[int(row["id"])],
+            )
+            for row in rows
+        ]
 
     def photo_ids_for_locations(self, location_ids: Sequence[int]) -> list[int]:
         """Content ids for the given location ids, deduplicated and ordered."""
@@ -620,17 +638,33 @@ class Repository:
             for row in rows
         ]
 
+    def _photos_from_rows(self, rows: list[sqlite3.Row]) -> list[Photo]:
+        """Build ``Photo`` objects with detections/embeddings batch-loaded per row."""
+        if not rows:
+            return []
+        photo_ids = [int(row["id"]) for row in rows]
+        detections_by_id = self._detections_by_photo_id(photo_ids)
+        embeddings_by_id = self._embedding_by_photo_id(photo_ids)
+        return [
+            self._row_to_photo(
+                row,
+                detections=detections_by_id[int(row["id"])],
+                embedding=embeddings_by_id[int(row["id"])],
+            )
+            for row in rows
+        ]
+
     def all_photos(self) -> list[Photo]:
         """Every available location, ordered deterministically."""
         rows = self.connection.execute(
             _LOCATION_SELECT + " WHERE l.available = 1 ORDER BY p.taken, r.path, l.relative_path"
         ).fetchall()
-        return [self._row_to_photo(row) for row in rows]
+        return self._photos_from_rows(rows)
 
     def all_content(self) -> list[Photo]:
         """One row per unique digest, with a representative available location."""
         rows = self.connection.execute(_CONTENT_SELECT + " ORDER BY p.taken, p.id").fetchall()
-        return [self._row_to_photo(row) for row in rows]
+        return self._photos_from_rows(rows)
 
     def count_content(self) -> int:
         """Number of unique content records."""
@@ -705,7 +739,69 @@ class Repository:
             for row in rows
         ]
 
-    def _row_to_photo(self, row: sqlite3.Row) -> Photo:
+    @staticmethod
+    def _batch_chunks(photo_ids: list[int]) -> list[list[int]]:
+        """Split ``photo_ids`` into chunks below the SQLite variable limit."""
+        return [
+            photo_ids[start : start + _BATCH_CHUNK_SIZE]
+            for start in range(0, len(photo_ids), _BATCH_CHUNK_SIZE)
+        ]
+
+    def _detections_by_photo_id(self, photo_ids: list[int]) -> dict[int, list[Detection]]:
+        """Batch-load detections for ``photo_ids`` with chunked ``IN`` queries.
+
+        Every requested id maps to a list (empty when a photo has none), with
+        detections ordered by ``confidence DESC, label`` per photo.
+        """
+        by_photo: dict[int, list[Detection]] = {photo_id: [] for photo_id in photo_ids}
+        for chunk in self._batch_chunks(photo_ids):
+            placeholders = ", ".join("?" for _ in chunk)
+            rows = self.connection.execute(
+                f"SELECT photo_id, label, confidence, x1, y1, x2, y2 FROM detections "
+                f"WHERE photo_id IN ({placeholders}) "
+                "ORDER BY photo_id, confidence DESC, label",
+                tuple(chunk),
+            ).fetchall()
+            for row in rows:
+                by_photo[int(row["photo_id"])].append(
+                    Detection(
+                        label=row["label"],
+                        confidence=float(row["confidence"]),
+                        box=(
+                            float(row["x1"]),
+                            float(row["y1"]),
+                            float(row["x2"]),
+                            float(row["y2"]),
+                        ),
+                    )
+                )
+        return by_photo
+
+    def _embedding_by_photo_id(self, photo_ids: list[int]) -> dict[int, list[float] | None]:
+        """Batch-load embeddings for ``photo_ids`` with chunked ``IN`` queries.
+
+        Every requested id maps to an embedding or ``None`` when absent.
+        """
+        by_photo: dict[int, list[float] | None] = dict.fromkeys(photo_ids)
+        for chunk in self._batch_chunks(photo_ids):
+            placeholders = ", ".join("?" for _ in chunk)
+            rows = self.connection.execute(
+                f"SELECT photo_id, embedding FROM embeddings WHERE photo_id IN ({placeholders})",
+                tuple(chunk),
+            ).fetchall()
+            for row in rows:
+                by_photo[int(row["photo_id"])] = np.frombuffer(
+                    row["embedding"], dtype=np.float32
+                ).tolist()
+        return by_photo
+
+    def _row_to_photo(
+        self,
+        row: sqlite3.Row,
+        *,
+        detections: Sequence[Detection] | None = _NOT_FETCHED,
+        embedding: list[float] | None = _NOT_FETCHED,
+    ) -> Photo:
         flags = json.loads(row["flags"] or "[]")
         components = json.loads(row["composition_components"] or "{}")
         metrics = Metrics(
@@ -725,24 +821,28 @@ class Repository:
             subject_rarity=float(row["subject_rarity"] or 0.0),
             exposure=float(row["exposure"] or 0.0),
         )
-        detections = [
-            Detection(
-                label=det["label"],
-                confidence=float(det["confidence"]),
-                box=(float(det["x1"]), float(det["y1"]), float(det["x2"]), float(det["y2"])),
-            )
-            for det in self.connection.execute(
-                "SELECT label, confidence, x1, y1, x2, y2 FROM detections WHERE photo_id = ? "
-                "ORDER BY confidence DESC, label",
-                (row["id"],),
-            )
-        ]
-        embedding: list[float] | None = None
-        blob_row = self.connection.execute(
-            "SELECT embedding FROM embeddings WHERE photo_id = ?", (row["id"],)
-        ).fetchone()
-        if blob_row:
-            embedding = np.frombuffer(blob_row["embedding"], dtype=np.float32).tolist()
+        if detections is _NOT_FETCHED:
+            detections = [
+                Detection(
+                    label=det["label"],
+                    confidence=float(det["confidence"]),
+                    box=(float(det["x1"]), float(det["y1"]), float(det["x2"]), float(det["y2"])),
+                )
+                for det in self.connection.execute(
+                    "SELECT label, confidence, x1, y1, x2, y2 FROM detections WHERE photo_id = ? "
+                    "ORDER BY confidence DESC, label",
+                    (row["id"],),
+                )
+            ]
+        elif detections is None:
+            detections = []
+        if embedding is _NOT_FETCHED:
+            blob_row = self.connection.execute(
+                "SELECT embedding FROM embeddings WHERE photo_id = ?", (row["id"],)
+            ).fetchone()
+            embedding = None
+            if blob_row is not None:
+                embedding = np.frombuffer(blob_row["embedding"], dtype=np.float32).tolist()
         keys = row.keys()
         return Photo(
             id=int(row["id"]),
@@ -1140,7 +1240,7 @@ class Repository:
             sql += " LIMIT ? OFFSET ?"
             params.extend([limit, offset])
         rows = self.connection.execute(sql, params).fetchall()
-        return [self._row_to_photo(row) for row in rows]
+        return self._photos_from_rows(rows)
 
     @staticmethod
     def _photo_order(sort: str, order: str) -> str:
@@ -1555,11 +1655,17 @@ class Repository:
             + " WHERE p.event_id IS NOT NULL AND l.available = 1 AND r.enabled = 1 "
             + "ORDER BY p.event_id, p.score DESC, p.taken, l.relative_path"
         ).fetchall()
+        detections_by_id = self._detections_by_photo_id([int(row["id"]) for row in rows])
+        embeddings_by_id = self._embedding_by_photo_id([int(row["id"]) for row in rows])
         covers: dict[int, Photo] = {}
         for row in rows:
             event_id = row["event_id"]
             if event_id is not None and int(event_id) not in covers:
-                covers[int(event_id)] = self._row_to_photo(row)
+                covers[int(event_id)] = self._row_to_photo(
+                    row,
+                    detections=detections_by_id[int(row["id"])],
+                    embedding=embeddings_by_id[int(row["id"])],
+                )
         return covers
 
     # --------------------------------------------------------------- runs/selections
@@ -1673,9 +1779,15 @@ class Repository:
             """,
             (run_id,),
         ).fetchall()
+        detections_by_id = self._detections_by_photo_id([int(row["id"]) for row in rows])
+        embeddings_by_id = self._embedding_by_photo_id([int(row["id"]) for row in rows])
         photos = []
         for row in rows:
-            photo = self._row_to_photo(row)
+            photo = self._row_to_photo(
+                row,
+                detections=detections_by_id[int(row["id"])],
+                embedding=embeddings_by_id[int(row["id"])],
+            )
             photo.selected = True
             photo.reason = row["reason"] if "reason" in row.keys() else ""
             photo.quota_rule = row["quota_rule"] if "quota_rule" in row.keys() else ""
